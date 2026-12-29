@@ -1,0 +1,18 @@
+# Local Windows builds and generated previews
+*.exe
+*.zip
+*.previous
+/previews/
+*.test
+*.out
+
+# Local settings, credentials and diagnostics
+.env
+.env.*
+*.session
+*.session.*
+*.dpapi
+*.dpapi.*
+settings.json
+*.log
+*.dmp
