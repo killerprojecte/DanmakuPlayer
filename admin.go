@@ -302,7 +302,13 @@ func (v *view) preferences(g C, f frame) {
 			v.s.configure(f.settings, true)
 		}
 	}
-	at(g, 29, 517, w-58, h-521, func(g C) { l := material.Body2(v.th, f.t("obsHint")); l.TextSize = 12; l.Color = v.muted; l.Layout(g) })
+	at(g, 29, 517, w-58, h-521, func(g C) {
+		hint := f.t("obsHint")
+		l := material.Body2(v.textTheme(hint), hint)
+		l.TextSize = 12
+		l.Color = v.muted
+		l.Layout(g)
+	})
 	if v.button(g, &v.settings, w-124, 17, 100, 38, 10, v.purple, v.panel, "", f.t("back"), f.t("back"), true) || enter {
 		prefix := strings.TrimSpace(v.prefix.Text())
 		if prefix == "" {

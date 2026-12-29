@@ -18,7 +18,7 @@ import (
 // ligatures must stay in the same place as the highlight crosses them.
 func (v *view) karaoke(g C, lyrics string, sp int, sung float64, p palette) {
 	viewport := g.Constraints.Max
-	label := material.Label(v.th, unit.Sp(sp), lyrics)
+	label := material.Label(v.textTheme(lyrics), unit.Sp(sp), lyrics)
 	label.Font.Weight = font.Bold
 	label.MaxLines = 1
 	const lineWidth = 1 << 20

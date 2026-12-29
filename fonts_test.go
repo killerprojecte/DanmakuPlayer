@@ -6,6 +6,31 @@ import (
 	"gioui.org/font"
 )
 
+func TestWindowFontFallback(t *testing.T) {
+	v := newView(nil, frame{})
+	initial := v.th.Shaper
+	if v.textTheme("正在播放 · Song 01…").Shaper != initial || v.fonts.hangul {
+		t.Fatal("ordinary labels loaded extra fonts")
+	}
+	other := newView(nil, frame{})
+	before := other.th.Shaper
+	korean := v.textTheme("歌词 한글").Shaper
+	if korean == initial || !v.fonts.hangul || v.fonts.system != other.fonts.system {
+		t.Fatal("first Korean line should add only the embedded fonts")
+	}
+	if v.textTheme("다음 곡").Shaper != korean || other.th.Shaper != before {
+		t.Fatal("repeated text or another window lost its shaper")
+	}
+	other.textTheme("العربية")
+	if !other.fonts.system || other.fonts.hangul {
+		t.Fatal("system fallback should not require the Hangul subset")
+	}
+	other.textTheme("한글 العربية")
+	if !other.fonts.hangul || !other.fonts.system {
+		t.Fatal("mixed text needs both fallbacks")
+	}
+}
+
 func TestEmbeddedHangul(t *testing.T) {
 	faces := hangulFonts()
 	for i, weight := range []font.Weight{font.Normal, font.Bold} {

@@ -13,7 +13,6 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -48,6 +47,7 @@ type view struct {
 	quality                                            [2]widget.Clickable
 	s                                                  *studio
 	th                                                 *material.Theme
+	fonts                                              fontFallback
 	room, query, prefix                                widget.Editor
 	connect, settings, add, togglePlay, next, mute     widget.Clickable
 	playerWin, queueWin, offscreen, locale, less, more widget.Clickable
@@ -67,8 +67,8 @@ type view struct {
 
 func newView(s *studio, f frame) *view {
 	v := &view{s: s, th: material.NewTheme(), rows: map[int]*rowButtons{}, icons: map[string]*widget.Icon{}}
-	v.th.Face = "Microsoft YaHei UI, Danmaku Hangul"
-	v.th.Shaper = text.NewShaper(text.WithCollection(hangulFonts()))
+	v.th.Face = "Danmaku UI, " + uiFamily + ", Danmaku Hangul"
+	v.setFonts(fontFallback{system: len(uiFonts()) != 2})
 	v.applyTheme(f.dark)
 	v.th.TextSize = 14
 	v.room = widget.Editor{SingleLine: true, Submit: true, Filter: "0123456789", MaxLen: 18}
@@ -129,7 +129,7 @@ func at(g C, x, y, w, h int, draw func(C)) {
 }
 func (v *view) label(g C, x, y, w, h, sp int, c ink, bold bool, align layout.Direction, s string) {
 	at(g, x, y, w, h, func(g C) {
-		l := material.Label(v.th, unit.Sp(sp), s)
+		l := material.Label(v.textTheme(s), unit.Sp(sp), s)
 		l.Color = c
 		l.MaxLines = 1
 		if bold {
@@ -202,7 +202,10 @@ func (v *view) field(g C, e *widget.Editor, x, y, w, h int, hint string) bool {
 	box(g, x, y, w, h, 10, border)
 	box(g, x+1, y+1, w-2, h-2, 9, v.panel)
 	at(g, x+12, y, w-24, h, func(g C) {
-		style := material.Editor(v.th, e, hint)
+		if e.Len() > 0 {
+			v.textTheme(e.Text())
+		}
+		style := material.Editor(v.textTheme(hint), e, hint)
 		style.HintColor = v.muted
 		layout.W.Layout(g, func(g C) D { g.Constraints.Min = image.Pt(g.Constraints.Max.X, 0); return style.Layout(g) })
 	})

@@ -38,7 +38,7 @@ func (f frame) statusBadge(live, showUser bool) badgeContent {
 
 // Record the shaped label once; its actual width drives both padding and alignment.
 func (v *view) badgeLabel(g C, s string, sp, width, height int, c ink) (op.CallOp, int) {
-	l := material.Label(v.th, unit.Sp(sp), s)
+	l := material.Label(v.textTheme(s), unit.Sp(sp), s)
 	l.Font.Weight, l.Color = font.Bold, c
 	l.MaxLines, l.WrapPolicy = 1, text.WrapGraphemes
 	g.Constraints = layout.Constraints{Max: image.Pt(px(g, max(0, width)), px(g, height))}
