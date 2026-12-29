@@ -11,15 +11,14 @@ import (
 	"gioui.org/op/paint"
 )
 
-// boundedDrag accepts only the pointer that started on this control. Gio
-// continues delivering captured moves outside the clip; those positions are
-// not values. Keep the last in-bounds sample until the pointer re-enters.
+// Only the pointer that pressed this control owns the drag. Once grabbed,
+// a horizontal track needs only X; a color plane still needs both axes.
 type boundedDrag struct {
 	dragging bool
 	id       pointer.ID
 }
 
-func (d *boundedDrag) update(g C) (pos f32.Point, moved bool) {
+func (d *boundedDrag) update(g C, horizontal bool) (pos f32.Point, moved bool) {
 	event.Op(g.Ops, d)
 	for {
 		ev, ok := g.Event(pointer.Filter{Target: d, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})
@@ -41,13 +40,15 @@ func (d *boundedDrag) update(g C) (pos f32.Point, moved bool) {
 			if !d.dragging || d.id != e.PointerID {
 				continue
 			}
-			if e.Kind == pointer.Release || e.Source == pointer.Mouse && e.Buttons&pointer.ButtonPrimary == 0 {
+			// The router already associates Drag with the original press. A
+			// missing button mask on a move isn't a release. Include the last
+			// position even if Windows combined several moves with the release.
+			if e.Kind == pointer.Release {
 				d.dragging = false
-				continue
 			}
 		}
 		p, size := e.Position, g.Constraints.Max
-		if p.X >= 0 && p.X < float32(size.X) && p.Y >= 0 && p.Y < float32(size.Y) {
+		if p.X >= 0 && p.X < float32(size.X) && (horizontal || p.Y >= 0 && p.Y < float32(size.Y)) {
 			pos, moved = p, true
 		}
 	}
@@ -63,7 +64,7 @@ func (d *boundedDrag) slider(g C, x, y, width int, label string, color ink, valu
 		size := g.Constraints.Max
 		r, cy := px(g, 6), size.Y/2
 		length := float32(size.X - 2*r)
-		if p, ok := d.update(g); ok {
+		if p, ok := d.update(g, true); ok {
 			moved = true
 			value = max(0, min(1, (p.X-float32(r))/length))
 			if steps > 0 {

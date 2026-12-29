@@ -113,7 +113,7 @@ func (p *paletteEditor) colorArea(g C, x, y, w, h int, hue bool) bool {
 		if hue {
 			drag = &p.hue
 		}
-		if pos, ok := drag.update(g); ok {
+		if pos, ok := drag.update(g, hue); ok {
 			size := g.Constraints.Max
 			x := min(1, float64(pos.X)/float64(max(1, size.X-1)))
 			if hue {

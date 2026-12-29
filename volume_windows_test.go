@@ -132,6 +132,12 @@ func TestWideVolumeDrag(t *testing.T) {
 				send(pointer.Move, -123+float32(i), 102, pointer.ButtonPrimary)
 				check(.50 + float32(i)/96)
 			}
+			// Captured horizontal drags follow X even when Y leaves the track.
+			// Move events need not repeat the button mask from the press.
+			send(pointer.Move, -147, 140, 0)
+			check(.25)
+			send(pointer.Move, -99, 64, pointer.ButtonPrimary)
+			check(.75)
 			// A drag can leave the control or the entire window. Neither is a request for minimum volume.
 			send(pointer.Move, -202, 102, pointer.ButtonPrimary)
 			check(.75)
@@ -150,6 +156,17 @@ func TestWideVolumeDrag(t *testing.T) {
 			send(pointer.Press, -147, 102, pointer.ButtonPrimary)
 			send(pointer.Release, -147, 102, 0)
 			check(.25)
+
+			// Multiple events may arrive before a frame, including a final
+			// release at a position for which there was no separate move.
+			send(pointer.Press, -147, 102, pointer.ButtonPrimary)
+			for _, x := range []float32{-135, -123, -111} {
+				r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, PointerID: 1, Position: f32.Pt(width+(x-24)*scale, 194*scale)})
+			}
+			send(pointer.Release, -99, 102, 0)
+			check(.75)
+			send(pointer.Move, -147, 102, 0)
+			check(.75)
 		})
 	}
 }

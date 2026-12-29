@@ -95,7 +95,7 @@ func (v *view) adjust(g C, f frame, index, x, y, w int, label string, value *int
 		v.label(g, x+w-52, y, 52, 36, 14, v.purple, true, layout.E, f.t("seconds", *value))
 	} else {
 		field := &e.numbers[index]
-		if moved {
+		if moved && field.Text() != strconv.Itoa(*value) {
 			field.SetText(strconv.Itoa(*value))
 		}
 		submit := v.field(g, field, x+w-52, y+2, 52, 32, "")

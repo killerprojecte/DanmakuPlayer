@@ -128,11 +128,11 @@ func (v *view) volumeControls(g C, f frame, w int) {
 	})
 	v.center(g, x+33, 87, 15, 30, 12, soft, false, "%")
 	if c.value != f.settings.Volume {
+		// Playback reads the audio controls directly. Neither OBS surface shows volume.
 		v.s.player.Volume(float64(c.value))
 		v.s.mu.Lock()
 		v.s.cfg.Volume = c.value
 		v.s.scheduleSaveLocked()
 		v.s.mu.Unlock()
-		v.s.refresh()
 	}
 }
