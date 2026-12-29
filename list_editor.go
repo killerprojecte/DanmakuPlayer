@@ -4,16 +4,27 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
 	"danmakuplayer/internal/music"
 	"danmakuplayer/internal/player"
 	"gioui.org/f32"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/text"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
+)
+
+const (
+	playingFontControl = iota
+	lyricFontControl
+	listFontControl
+	footerHeightControl
+	footerFontControl
+	intervalControl
 )
 
 type styleEditor struct {
@@ -29,7 +40,9 @@ type styleEditor struct {
 	layouts                   [3]widget.Clickable
 	themes                    [presetCount + 3]widget.Clickable
 	fields                    [4]widget.Clickable
-	sliders                   [2]widget.Float
+	sliders                   [intervalControl + 1]boundedDrag
+	numbers                   [intervalControl]widget.Editor
+	focusedNumber             *widget.Editor
 	share, customize          widget.Clickable
 	picker                    paletteEditor
 }
@@ -41,6 +54,14 @@ func (e *styleEditor) begin(f frame) {
 	e.title.MaxLen = 28
 	e.list, e.playing, e.custom, e.seconds = f.List, f.Playing, f.Custom, f.Seconds
 	e.title.SetText(e.list.Title)
+	e.focusedNumber = nil
+	for i := range e.numbers {
+		field := &e.numbers[i]
+		field.SingleLine, field.Submit = true, true
+		field.Filter, field.MaxLen = "0123456789", 2
+		field.InputHint, field.Alignment = key.HintNumeric, text.Middle
+	}
+	e.syncNumbers()
 }
 
 func (e *styleEditor) theme() *int {
@@ -55,17 +76,52 @@ func (e *styleEditor) apply(cfg settings) settings {
 	return cfg
 }
 
-func (v *view) adjust(g C, f frame, index, x, y, w int, key string, value *int, lo, hi int) {
-	slider := &v.editor.sliders[index]
-	slider.Value = float32(*value-lo) / float32(hi-lo)
-	at(g, x+96, y, w-150, 36, func(g C) { material.Slider(v.th, slider).Layout(g) })
-	*value = lo + int(math.Round(float64(slider.Value)*float64(hi-lo)))
-	v.text(g, x, y, 94, 36, 14, v.navy, false, f.t(key))
-	label := fmt.Sprint(*value)
-	if key == "interval" {
-		label = f.t("seconds", *value)
+func (e *styleEditor) syncNumbers() {
+	for i, size := range []int{e.playing.Font, e.playing.LyricFont, e.list.Font, e.list.FooterHeight, e.list.FooterFont} {
+		e.numbers[i].SetText(strconv.Itoa(size))
 	}
-	v.label(g, x+w-52, y, 52, 36, 14, v.purple, true, layout.E, label)
+}
+
+func (v *view) adjust(g C, f frame, index, x, y, w int, label string, value *int, lo, hi int) {
+	e := &v.editor
+	slider := &e.sliders[index]
+	fraction := float32(*value-lo) / float32(hi-lo)
+	fraction, moved := slider.slider(g, x+96, y, w-160, f.t(label), v.th.Palette.ContrastBg, fraction, hi-lo)
+	if moved {
+		*value = lo + int(math.Round(float64(fraction)*float64(hi-lo)))
+	}
+	v.text(g, x, y, 94, 36, 14, v.navy, false, f.t(label))
+	if index == intervalControl {
+		v.label(g, x+w-52, y, 52, 36, 14, v.purple, true, layout.E, f.t("seconds", *value))
+	} else {
+		field := &e.numbers[index]
+		if moved {
+			field.SetText(strconv.Itoa(*value))
+		}
+		submit := v.field(g, field, x+w-52, y+2, 52, 32, "")
+		focused := g.Focused(field)
+		if focused && e.focusedNumber != field {
+			e.focusedNumber = field
+			field.SetCaret(field.Len(), 0)
+			g.Execute(op.InvalidateCmd{})
+		}
+		raw := field.Text()
+		if n, err := strconv.Atoi(raw); err == nil && (n >= lo || len(raw) == 2 || submit || !focused) {
+			*value = max(lo, min(hi, n))
+		}
+		if submit || !focused {
+			if e.focusedNumber == field {
+				e.focusedNumber = nil
+			}
+			if submit {
+				g.Execute(key.FocusCmd{})
+			}
+			if want := strconv.Itoa(*value); raw != want {
+				field.SetText(want)
+				g.Execute(op.InvalidateCmd{})
+			}
+		}
+	}
 }
 
 func (v *view) choice(g C, b *widget.Clickable, x, y, w, h int, label string, selected bool) bool {
@@ -88,6 +144,10 @@ func (v *view) editStyles(g C, f frame) {
 		for i, key := range []string{"playing", "queueWindow"} {
 			k := surface(i + 1)
 			if v.choice(g, &e.tabs[i], 24+116*i, 87, 110, 38, f.t(key), e.target == k) {
+				if e.target != k {
+					e.syncNumbers()
+					e.focusedNumber = nil
+				}
 				e.target = k
 			}
 		}
@@ -98,6 +158,7 @@ func (v *view) editStyles(g C, f frame) {
 				e.list, e.seconds = defaultStyle(), 8
 				e.title.SetText("")
 			}
+			e.syncNumbers()
 		}
 		if v.button(g, &e.cancel, w-232, 88, 76, 36, 10, v.panel, v.navy, "", f.t("cancel"), f.t("cancel"), true) {
 			e.open = false
@@ -129,6 +190,9 @@ func (v *view) editStyles(g C, f frame) {
 func (v *view) stylePanel(g C, f frame, x, top, w, h int) {
 	e := &v.editor
 	gap := min(25, (h-366)/7)
+	if e.target == queue {
+		gap = min(22, (h-396)/7)
+	}
 	y := top + gap + 8
 	v.text(g, x, y, 82, 30, 15, v.navy, true, f.t("listTheme"))
 	selected := e.theme()
@@ -184,8 +248,6 @@ func (v *view) stylePanel(g C, f frame, x, top, w, h int) {
 	y += 94 + gap
 	box(g, x, y, w, 1, 0, v.subtle)
 	y += gap + 7
-	var fields []*bool
-	var labels []string
 	if e.target == playing {
 		s := &e.playing
 		v.text(g, x, y, w, 24, 15, v.navy, true, f.t("layout"))
@@ -196,28 +258,43 @@ func (v *view) stylePanel(g C, f frame, x, top, w, h int) {
 			}
 		}
 		y += 69 + gap
-		v.adjust(g, f, 0, x, y, w, "fontSize", &s.Font, 16, 36)
+		v.adjust(g, f, playingFontControl, x, y, w, "fontSize", &s.Font, minFontSize, maxPlayingFont)
 		y += 36 + gap/2
-		v.adjust(g, f, 1, x, y, w, "lyricSize", &s.LyricFont, 13, 24)
-		fields = []*bool{&s.User, &s.Artist, &s.Progress, &s.Lyric}
-		labels = []string{"showUser", "showArtist", "showProgress", "showLyric"}
-	} else {
-		s := &e.list
-		v.text(g, x, y, w, 24, 15, v.navy, true, f.t("listTitle"))
-		v.field(g, &e.title, x, y+31, w, 35, f.t("queue"))
-		s.Title = strings.TrimSpace(e.title.Text())
-		y += 69 + gap
-		v.adjust(g, f, 0, x, y, w, "fontSize", &s.Font, 14, 22)
-		y += 36 + gap/2
-		v.adjust(g, f, 1, x, y, w, "interval", &e.seconds, 3, 60)
-		fields = []*bool{&s.User, &s.Artist, &s.Footer}
-		labels = []string{"showUser", "showArtist", "showFooter"}
+		v.adjust(g, f, lyricFontControl, x, y, w, "lyricSize", &s.LyricFont, minFontSize, maxLyricFont)
+		y += 36 + gap
+		v.text(g, x, y, w, 25, 15, v.navy, true, f.t("show"))
+		v.styleFields(g, f, x, y+31, w, []string{"showUser", "showArtist", "showProgress", "showLyric"}, &s.User, &s.Artist, &s.Progress, &s.Lyric)
+		return
 	}
-	y += 36 + gap
-	v.text(g, x, y, w, 25, 15, v.navy, true, f.t("show"))
+	s := &e.list
+	v.text(g, x, y, 94, 36, 14, v.navy, false, f.t("listTitle"))
+	v.field(g, &e.title, x+96, y, w-96, 35, f.t("queue"))
+	s.Title = strings.TrimSpace(e.title.Text())
+	step := 40 + gap/2
+	y += step
+	v.adjust(g, f, listFontControl, x, y, w, "fontSize", &s.Font, minFontSize, maxListFont)
+	y += step
+	v.adjust(g, f, intervalControl, x, y, w, "interval", &e.seconds, 3, 60)
+	y += 46 + gap
+	v.text(g, x, y, 94, 35, 14, v.navy, false, f.t("show"))
+	v.styleFields(g, f, x+96, y, w-96, []string{"showUser", "showArtist", "showFooter"}, &s.User, &s.Artist, &s.Footer)
+	if s.Footer {
+		y += step
+		v.adjust(g, f, footerHeightControl, x, y, w, "footerHeight", &s.FooterHeight, s.minFooterHeight(), maxFooterHeight)
+		y += step
+		v.adjust(g, f, footerFontControl, x, y, w, "footerFont", &s.FooterFont, minFontSize, maxFooterFont)
+		if s.FooterHeight < s.minFooterHeight() {
+			s.FooterHeight = s.minFooterHeight()
+			e.numbers[footerHeightControl].SetText(strconv.Itoa(s.FooterHeight))
+			g.Execute(op.InvalidateCmd{})
+		}
+	}
+}
+
+func (v *view) styleFields(g C, f frame, x, y, w int, labels []string, fields ...*bool) {
 	n := (w+7)/len(fields) - 7
 	for i, field := range fields {
-		if v.choice(g, &e.fields[i], x+i*(n+7), y+31, n, 35, f.t(labels[i]), *field) {
+		if v.choice(g, &v.editor.fields[i], x+i*(n+7), y, n, 35, f.t(labels[i]), *field) {
 			*field = !*field
 		}
 	}

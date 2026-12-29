@@ -159,6 +159,22 @@ func (p *Player) RequestFrom(ctx context.Context, uid uint64, user, query string
 	p.changed()
 }
 
+// Compare the actual playback neighbours, not request text: a different search
+// can resolve to the same track, and two versions can share the same title.
+func (s *State) repeatsLast(song music.Song) bool {
+	last := s.Current
+	if n := len(s.Queue); n > 0 {
+		last = s.Queue[n-1]
+	}
+	if last.Number == 0 || last.Source != song.Source {
+		return false
+	}
+	if last.ID != "" || song.ID != "" {
+		return last.ID == song.ID
+	}
+	return last.Title == song.Title && last.Artist == song.Artist && last.Extra["displayTitle"] == song.Extra["displayTitle"]
+}
+
 // One resolver preserves arrival order even when search takes varying time.
 func (p *Player) listen() {
 	for {
@@ -175,6 +191,8 @@ func (p *Player) listen() {
 			if r.ctx.Err() == nil && p.ctx.Err() == nil && version == p.accountVersion {
 				if failure != "" {
 					p.notify(failure, r.user, r.query)
+				} else if p.state.repeatsLast(t.Song) {
+					p.notify("duplicateSong", r.user, t.Title)
 				} else {
 					p.sequence++
 					t.Number = p.sequence

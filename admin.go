@@ -35,8 +35,11 @@ func (v *view) manage(g C, f frame) {
 	} else if v.settingsOpen {
 		v.preferences(g, f)
 	} else {
+		v.volume.updateEntry(g, w)
+		defer v.volume.watchOutside(g)
 		v.header(g, f)
 		at(g, 24, 92, w-48, 174, func(g C) { v.console(g, f) })
+		f.settings.Volume = v.volume.value
 		at(g, 24, 284, w-48, h-366, func(g C) { v.requests(g, f) })
 		v.outputs(g, f)
 	}
@@ -111,26 +114,7 @@ func (v *view) console(g C, f frame) {
 	if v.button(g, &v.next, w-123, 27, 42, 42, 21, ink{R: 255, G: 255, B: 255, A: 29}, white, "next", "", f.t("next"), active) {
 		v.s.player.Next()
 	}
-	vol := &v.volume
-	volumeIcon := "volume"
-	if vol.Value == 0 {
-		volumeIcon = "muted"
-	}
-	if v.button(g, &v.mute, w-218, 86, 32, 32, 8, ink{}, white, volumeIcon, "", f.t("volume"), true) {
-		if vol.Value == 0 {
-			vol.Value = v.previous
-		} else {
-			v.previous = vol.Value
-			vol.Value = 0
-		}
-	}
-	at(g, w-177, 84, 108, 36, func(g C) { slider := material.Slider(v.th, vol); slider.Color = lavender; slider.Layout(g) })
-	v.center(g, w-66, 86, 48, 32, 12, white, false, fmt.Sprintf("%.0f%%", vol.Value*100))
-	if vol.Value != f.settings.Volume {
-		f.settings.Volume = vol.Value
-		v.s.player.Volume(float64(vol.Value))
-		v.s.configure(f.settings, false)
-	}
+	v.volumeControls(g, f, w)
 }
 func (v *view) requests(g C, f frame) {
 	w, h := size(g)

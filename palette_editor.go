@@ -5,7 +5,6 @@ import (
 	"math"
 	"strings"
 
-	"gioui.org/gesture"
 	"gioui.org/io/pointer"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -20,7 +19,7 @@ type paletteEditor struct {
 	name, hex            widget.Editor
 	done, cancel, revert widget.Clickable
 	roles                [6]widget.Clickable
-	plane, hue           gesture.Drag
+	plane, hue           boundedDrag
 	h, s, v              float64
 	planeImage, hueImage paint.ImageOp
 	cachedHue            float64
@@ -114,24 +113,17 @@ func (p *paletteEditor) colorArea(g C, x, y, w, h int, hue bool) bool {
 		if hue {
 			drag = &p.hue
 		}
-		for {
-			e, ok := drag.Update(g.Metric, g.Source, gesture.Both)
-			if !ok {
-				break
-			}
-			if e.Kind != pointer.Press && e.Kind != pointer.Drag {
-				continue
-			}
-			x := min(1, max(0, float64(e.Position.X)/float64(g.Constraints.Max.X)))
+		if pos, ok := drag.update(g); ok {
+			size := g.Constraints.Max
+			x := min(1, float64(pos.X)/float64(max(1, size.X-1)))
 			if hue {
 				p.h = x
 			} else {
-				p.s, p.v = x, 1-min(1, max(0, float64(e.Position.Y)/float64(g.Constraints.Max.Y)))
+				p.s, p.v = x, 1-min(1, float64(pos.Y)/float64(max(1, size.Y-1)))
 			}
 			changed = true
 		}
 		pointer.CursorCrosshair.Add(g.Ops)
-		drag.Add(g.Ops)
 		defer clip.UniformRRect(image.Rectangle{Max: g.Constraints.Max}, px(g, 7)).Push(g.Ops).Pop()
 		widget.Image{Src: p.gradient(hue), Fit: widget.Fill}.Layout(g)
 		cx, cy := int(p.s*float64(w)), int((1-p.v)*float64(h))

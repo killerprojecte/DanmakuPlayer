@@ -7,31 +7,58 @@ import (
 	"gioui.org/op"
 )
 
+const minFontSize = 8
+const maxListFont = 22
+const maxFooterHeight = 80
+const maxFooterFont = 24
+const listHeaderHeight = 54
+
 type listStyle struct {
 	Title                      string
 	Width, Height, Font, Theme int
+	FooterHeight, FooterFont   int
 	User, Artist, Footer       bool
 }
 
 func defaultStyle() listStyle {
-	return listStyle{Width: 370, Height: 410, Font: 16, User: true, Artist: true, Footer: true}
+	return listStyle{Width: 370, Height: 410, Font: 16, FooterHeight: 42, FooterFont: 13, User: true, Artist: true, Footer: true}
 }
 func (s *listStyle) normalize() {
 	s.Width = max(260, min(s.Width, 900))
 	s.Height = max(172, min(s.Height, 1000))
-	s.Font = max(14, min(22, s.Font))
+	s.Font = max(minFontSize, min(maxListFont, s.Font))
+	s.FooterFont = max(minFontSize, min(maxFooterFont, s.FooterFont))
+	s.FooterHeight = max(s.minFooterHeight(), min(maxFooterHeight, s.FooterHeight))
 }
 func (s listStyle) row() int {
+	// Below the old minimum, reduce padding as well as glyph size. A
+	// requester badge fits beside the title without reserving an artist line.
+	if s.Font < 14 {
+		if s.Artist {
+			return 4*s.Font - 4
+		}
+		return 2*s.Font + 4
+	}
 	if !s.User && !s.Artist {
 		return s.Font + 25
 	}
 	return 60 + (s.Font-16)*2
 }
-func (s listStyle) capacity(height int) int {
-	if s.Footer {
-		height -= 42
+func (s listStyle) minFooterHeight() int {
+	// Leave room for the line box even at the largest text size.
+	return max(20, (3*s.FooterFont+1)/2)
+}
+
+func (s listStyle) footerHeight(height int) int {
+	if !s.Footer {
+		return 0
 	}
-	return max(1, (height-54)/s.row())
+	// A small broadcast window still needs room for one full song.
+	return min(s.FooterHeight, max(0, height-listHeaderHeight-s.row()))
+}
+
+func (s listStyle) capacity(height int) int {
+	return max(1, (height-listHeaderHeight-s.footerHeight(height))/s.row())
 }
 
 func (v *view) lineup(g C, f frame) {
@@ -66,33 +93,42 @@ func (v *view) drawList(g C, f frame, pages *pager) {
 	divider := colors.detail
 	divider.A = 34
 	box(g, 16, 52, w-32, 1, 0, divider)
+	footer := s.footerHeight(h)
 	if len(f.Queue) == 0 {
-		v.center(g, 10, (h-22)/2, w-20, 30, 16, colors.detail, false, f.t("empty"))
+		v.center(g, 10, (listHeaderHeight+h-footer-30)/2, w-20, 30, 16, colors.detail, false, f.t("empty"))
 	}
 	row := s.row()
+	left, numberSize, artistSize, badgeSize := 53, 15, 13+(s.Font-16)/2, 13
+	if s.Font < 14 {
+		left = 2*s.Font + 21
+		numberSize = s.Font
+		artistSize = max(minFontSize, s.Font-2)
+		badgeSize = max(minFontSize, s.Font-1)
+	}
 	for i := from; i < to; i++ {
 		t := f.Queue[i]
-		y := 54 + (i-from)*row
+		y := listHeaderHeight + (i-from)*row
 		c := colors.secondary
 		if i == 0 {
 			c = colors.accent
 		}
-		v.center(g, 8, y, 39, row, 15, c, true, fmt.Sprintf("%02d", i+1))
-		width := w - 69
+		v.center(g, 5, y, left-8, row, numberSize, c, true, fmt.Sprintf("%02d", i+1))
+		width := w - left - 16
 		if s.User {
-			badge := v.makeBadge(g, badgeContent{text: f.user(t.User)}, colors.accent, width/2)
+			badge := v.sizedBadge(g, badgeContent{text: f.user(t.User)}, colors.accent, width/2, badgeSize)
 			width -= badge.width
-			badge.draw(g, 53+width, y+(row-badgeHeight)/2)
+			badge.draw(g, left+width, y+(row-badge.height)/2)
 			width -= 8
 		}
 		if !s.Artist || t.Artist == "" {
-			v.text(g, 53, y, width, row, s.Font, colors.title, true, t.Title)
+			v.text(g, left, y, width, row, s.Font, colors.title, true, t.Title)
 		} else {
-			v.text(g, 53, y+3, width, row/2, s.Font, colors.title, true, t.Title)
-			v.text(g, 53, y+row/2, width, row/2-5, 13+(s.Font-16)/2, colors.detail, false, t.Artist)
+			pad := min(3, s.Font-8)
+			v.text(g, left, y+pad, width, row/2, s.Font, colors.title, true, t.Title)
+			v.text(g, left, y+row/2, width, row/2-pad-2, artistSize, colors.detail, false, t.Artist)
 		}
 		if i+1 < to {
-			box(g, 53, y+row-1, w-69, 1, 0, divider)
+			box(g, left, y+row-1, w-left-16, 1, 0, divider)
 		}
 	}
 	if !s.Footer {
@@ -105,7 +141,9 @@ func (v *view) drawList(g C, f frame, pages *pager) {
 	}
 	shade := colors.secondary
 	shade.A = 24
-	box(g, 0, h-42, w, 42, 0, shade)
-	v.text(g, 16, h-42, w-85, 42, 13, c, true, line)
-	v.label(g, w-72, h-42, 56, 42, 13, colors.detail, false, layout.E, page)
+	box(g, 0, h-footer, w, footer, 0, shade)
+	// Reserve enough room for all digits of the current page counter.
+	pageWidth := max(56, (len(page)+1)*s.FooterFont*3/5)
+	v.text(g, 16, h-footer, w-pageWidth-40, footer, s.FooterFont, c, true, line)
+	v.label(g, w-16-pageWidth, h-footer, pageWidth, footer, s.FooterFont, colors.detail, false, layout.E, page)
 }

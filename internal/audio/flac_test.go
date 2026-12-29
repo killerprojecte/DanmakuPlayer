@@ -158,6 +158,50 @@ func TestResumeAudio(t *testing.T) {
 	}
 }
 
+func TestFLACTrailingMetadata(t *testing.T) {
+	samples := make([]int32, 4410)
+	raw := encodeTestFLAC(t, 44100, 16, [][]int32{samples, samples})
+	tag := make([]byte, 128)
+	copy(tag, "TAG")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(raw); w.Write(tag) }))
+	defer server.Close()
+	var end time.Duration
+	if err := Play(t.Context(), server.URL, mute, func(d time.Duration) { end = d }); err != nil {
+		t.Fatal(err)
+	}
+	if end < 99*time.Millisecond {
+		t.Fatalf("尾帧未播放完：%s", end)
+	}
+}
+
+func TestFLACSampleBoundary(t *testing.T) {
+	samples := make([]int32, 128)
+	raw := encodeTestFLAC(t, 48000, 16, [][]int32{samples, samples})
+	for _, tc := range []struct {
+		name  string
+		total uint64
+		tail  []byte
+		want  error
+	}{
+		{"unknown length", 0, nil, nil},
+		{"missing last frame", 256, nil, io.ErrUnexpectedEOF},
+		{"bad frame before end", 256, []byte("TAG"), frame.ErrInvalidSync},
+		{"unknown length bad frame", 0, []byte("TAG"), frame.ErrInvalidSync},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, err := newFLACDecoder(bytes.NewReader(append(raw, tc.tail...)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.stream.Info.NSamples = tc.total
+			n, err := io.Copy(io.Discard, d)
+			if n != int64(len(samples)*frameBytes) || !errors.Is(err, tc.want) {
+				t.Fatalf("PCM bytes=%d, err=%v, want %v", n, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestFLACTruncatedHTTPBody(t *testing.T) {
 	left := make([]int32, 1024)
 	right := make([]int32, 1024)

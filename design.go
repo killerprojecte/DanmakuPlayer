@@ -51,8 +51,7 @@ type view struct {
 	room, query, prefix                                widget.Editor
 	connect, settings, add, togglePlay, next, mute     widget.Clickable
 	playerWin, queueWin, offscreen, locale, less, more widget.Clickable
-	volume                                             widget.Float
-	previous                                           float32
+	volume                                             volumeControl
 	list                                               widget.List
 	rows                                               map[int]*rowButtons
 	icons                                              map[string]*widget.Icon
@@ -67,7 +66,7 @@ type view struct {
 }
 
 func newView(s *studio, f frame) *view {
-	v := &view{s: s, th: material.NewTheme(), rows: map[int]*rowButtons{}, icons: map[string]*widget.Icon{}, previous: .65}
+	v := &view{s: s, th: material.NewTheme(), rows: map[int]*rowButtons{}, icons: map[string]*widget.Icon{}}
 	v.th.Face = "Microsoft YaHei UI, Danmaku Hangul"
 	v.th.Shaper = text.NewShaper(text.WithCollection(hangulFonts()))
 	v.applyTheme(f.dark)
@@ -77,7 +76,7 @@ func newView(s *studio, f frame) *view {
 	v.query = widget.Editor{SingleLine: true, Submit: true, MaxLen: 90}
 	v.prefix = widget.Editor{SingleLine: true, Submit: true, MaxLen: 16}
 	v.prefix.SetText(f.Prefix)
-	v.volume.Value = f.settings.Volume
+	v.volume.init(f.settings.Volume)
 	v.list.Axis = layout.Vertical
 	for name, data := range map[string][]byte{"settings": icons.ActionSettings, "resume": icons.AVPlayArrow, "pause": icons.AVPause, "next": icons.AVSkipNext, "volume": icons.AVVolumeUp, "muted": icons.AVVolumeOff, "queue": icons.AVQueueMusic, "remove": icons.NavigationClose, "up": icons.NavigationArrowUpward, "down": icons.NavigationArrowDownward, "obs": icons.HardwareDesktopWindows, "add": icons.ContentAdd, "less": icons.ContentRemove, "album": icons.AVAlbum, "musicNote": icons.ImageMusicNote, "requester": icons.SocialPerson, "failure": icons.AlertErrorOutline} {
 		v.icons[name], _ = widget.NewIcon(data)

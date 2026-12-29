@@ -50,6 +50,9 @@ const (
 	typography
 )
 
+const maxPlayingFont = 36
+const maxLyricFont = 24
+
 type playingStyle struct {
 	Theme, Layout, Font, LyricFont int
 	Artist, User, Progress, Lyric  bool
@@ -66,8 +69,8 @@ func (s *playingStyle) normalize() {
 	if s.Layout < classic || s.Layout > typography {
 		s.Layout = classic
 	}
-	s.Font = max(16, min(36, s.Font))
-	s.LyricFont = max(13, min(24, s.LyricFont))
+	s.Font = max(minFontSize, min(maxPlayingFont, s.Font))
+	s.LyricFont = max(minFontSize, min(maxLyricFont, s.LyricFont))
 }
 
 func (v *view) onAir(g C, f frame) {
@@ -137,7 +140,7 @@ func (v *view) drawPlaying(g C, f frame, live bool) {
 	y += 26 + gap
 	v.label(g, x, y, width, titleH, min(s.Font, titleH-5), p.title, true, align, title)
 	if detailH > 0 {
-		v.label(g, x, y+titleH+gap, width, detailH, 14, p.detail, false, align, detail)
+		v.label(g, x, y+titleH+gap, width, detailH, min(14, s.Font), p.detail, false, align, detail)
 	}
 }
 

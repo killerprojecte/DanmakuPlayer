@@ -121,11 +121,21 @@ func TestRequesterSkip(t *testing.T) {
 		check("主播歌曲")
 		s.receiveChat(ctx, 23, "主播", "切歌")
 		check("主播歌曲")
-		s.player.Next()
+		// Exercise the actual admin button with requester skipping on and off.
+		v := newView(s, s.snapshot())
+		adminNext := func() {
+			var ops op.Ops
+			var r input.Router
+			v.next.Click()
+			v.console(C{Ops: &ops, Source: r.Source(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(minimumSize[admin]), Now: time.Now()}, s.snapshot())
+		}
+		adminNext()
 		check("匿名歌曲")
 		s.receiveChat(ctx, 0, "听***", "切歌")
 		check("匿名歌曲")
-		s.player.Next()
+		cfg.RequesterSkip = false
+		s.configure(cfg, true)
+		adminNext()
 		check("")
 		if s.chat.commands != 3 {
 			t.Fatal("切歌不应计入点歌数", s.chat)

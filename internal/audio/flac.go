@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"bufio"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -16,15 +17,18 @@ type pcmDecoder interface {
 // flacDecoder converts decoded FLAC frames to interleaved 16-bit signed LE
 // stereo PCM so they can share the Oto output device and resampler with MP3.
 type flacDecoder struct {
-	stream *flac.Stream
-	rate   int
-	bps    int
-	buf    []byte
-	pos    int
+	stream  *flac.Stream
+	source  *bufio.Reader
+	decoded uint64
+	rate    int
+	bps     int
+	buf     []byte
+	pos     int
 }
 
 func newFLACDecoder(r io.Reader) (*flacDecoder, error) {
-	stream, err := flac.New(r)
+	source := bufio.NewReader(r)
+	stream, err := flac.New(source)
 	if err != nil {
 		return nil, err
 	}
@@ -35,6 +39,7 @@ func newFLACDecoder(r io.Reader) (*flacDecoder, error) {
 	}
 	return &flacDecoder{
 		stream: stream,
+		source: source,
 		rate:   int(info.SampleRate),
 		bps:    int(info.BitsPerSample),
 	}, nil
@@ -58,7 +63,20 @@ func (d *flacDecoder) Read(p []byte) (int, error) {
 			// Return already-decoded audio before blocking on the next network frame.
 			return written, nil
 		}
+		// STREAMINFO counts samples per channel. Once the last PCM buffer
+		// has drained, trailing tags are not a new frame. Still propagate a
+		// transport error at the boundary (e.g. a short HTTP response).
+		total := d.stream.Info.NSamples
+		if total != 0 && d.decoded == total {
+			if _, err := d.source.Peek(1); err != nil {
+				return 0, err
+			}
+			return 0, io.EOF
+		}
 		f, err := d.stream.ParseNext()
+		if err == io.EOF && d.decoded < total {
+			return 0, io.ErrUnexpectedEOF
+		}
 		if err != nil {
 			return written, err
 		}
@@ -73,6 +91,10 @@ func (d *flacDecoder) Read(p []byte) (int, error) {
 		samples := min(len(left), len(right))
 		if samples == 0 {
 			continue
+		}
+		d.decoded += uint64(samples)
+		if total != 0 && d.decoded > total {
+			return 0, fmt.Errorf("FLAC 采样数超过声明长度")
 		}
 		bps := int(f.BitsPerSample)
 		if bps == 0 {

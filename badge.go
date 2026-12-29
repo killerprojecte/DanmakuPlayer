@@ -49,8 +49,8 @@ func (v *view) badgeLabel(g C, s string, sp, width, height int, c ink) (op.CallO
 }
 
 type badgeGraphic struct {
-	call  op.CallOp
-	width int
+	call          op.CallOp
+	width, height int
 }
 
 func (b badgeGraphic) draw(g C, x, y int) {
@@ -59,7 +59,13 @@ func (b badgeGraphic) draw(g C, x, y int) {
 }
 
 func (v *view) makeBadge(g C, b badgeContent, accent ink, limit int) badgeGraphic {
-	const inset, pad = 25, 9
+	return v.sizedBadge(g, b, accent, limit, 13)
+}
+
+func (v *view) sizedBadge(g C, b badgeContent, accent ink, limit, sp int) badgeGraphic {
+	height := badgeHeight - 2*(13-sp)
+	iconSize, pad := sp+3, sp/2+3
+	inset := iconSize + pad
 	if b.text == "" || limit <= inset+pad {
 		return badgeGraphic{}
 	}
@@ -68,15 +74,15 @@ func (v *view) makeBadge(g C, b badgeContent, accent ink, limit int) badgeGraphi
 	if b.failure {
 		icon, bg, fg = "failure", rgb(0xb72d49), white
 	}
-	label, width := v.badgeLabel(g, b.text, 13, limit-inset-pad, badgeHeight, fg)
+	label, width := v.badgeLabel(g, b.text, sp, limit-inset-pad, height, fg)
 	width += inset + pad
 	m := op.Record(g.Ops)
-	box(g, 0, 0, width, badgeHeight, badgeHeight/2, bg)
-	v.icon(g, 7, 4, 16, fg, icon)
+	box(g, 0, 0, width, height, height/2, bg)
+	v.icon(g, pad-2, (height-iconSize)/2, iconSize, fg, icon)
 	off := op.Offset(image.Pt(px(g, inset), 0)).Push(g.Ops)
 	label.Add(g.Ops)
 	off.Pop()
-	return badgeGraphic{call: m.Stop(), width: width}
+	return badgeGraphic{call: m.Stop(), width: width, height: height}
 }
 
 func (v *view) statusLine(g C, f frame, k surface, live bool, x, y, width int, status string, p palette) {
