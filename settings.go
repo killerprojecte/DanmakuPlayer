@@ -4,8 +4,10 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"danmakuplayer/internal/music"
@@ -30,12 +32,16 @@ type settings struct {
 	Seconds              int
 	Offscreen            bool
 	RequesterSkip        bool
-	Quality              string
+	Quality              string            `json:"quality,omitempty"`
+	SourceOrder          []string          `json:"sourceOrder,omitempty"`
+	DisabledSources      []string          `json:"disabledSources,omitempty"`
+	SourceQualities      map[string]string `json:"sourceQualities,omitempty"`
 	Volume               float32
 	Windows              [3]windowState
 	List                 listStyle
 	Playing              playingStyle
 	Custom               [3]customPalette
+	Scenes               [3]sceneOverride `json:"scenes,omitempty"`
 }
 
 type languages struct {
@@ -101,9 +107,7 @@ func (l languages) load() settings {
 	if cfg.Appearance != "dark" && cfg.Appearance != "light" {
 		cfg.Appearance = "system"
 	}
-	if cfg.Quality != music.QualityStandard {
-		cfg.Quality = music.QualityLossless
-	}
+	cfg.normalizeSources()
 	if l.packs[cfg.Locale] == nil {
 		cfg.Locale = "zh-CN"
 	}
@@ -115,8 +119,148 @@ func (l languages) load() settings {
 	cfg.List.normalize()
 	cfg.normalizeWindows()
 	cfg.normalizeStyles()
+	cfg.Scenes[playing].normalize(playing)
+	cfg.Scenes[queue].normalize(queue)
 	return cfg
 }
+func (s *settings) normalizeSources() {
+	known := []string{music.SourceIDQQ, music.SourceIDNetease}
+	isKnown := func(id string) bool {
+		return id == music.SourceIDQQ || id == music.SourceIDNetease
+	}
+	order := make([]string, 0, len(known))
+	seen := make(map[string]bool, len(known))
+	for _, id := range s.SourceOrder {
+		if isKnown(id) && !seen[id] {
+			seen[id] = true
+			order = append(order, id)
+		}
+	}
+	for _, id := range known {
+		if !seen[id] {
+			order = append(order, id)
+		}
+	}
+	s.SourceOrder = order
+
+	disabled := make([]string, 0, len(s.DisabledSources))
+	dseen := make(map[string]bool, len(known))
+	for _, id := range s.DisabledSources {
+		if isKnown(id) && !dseen[id] {
+			dseen[id] = true
+			disabled = append(disabled, id)
+		}
+	}
+	if len(disabled) >= len(known) {
+		disabled = nil
+	}
+	s.DisabledSources = disabled
+
+	if s.SourceQualities == nil {
+		s.SourceQualities = make(map[string]string, len(known))
+	}
+	// Migrate legacy global quality to QQ Music once; all sources default to lossless.
+	if s.Quality != "" {
+		if s.SourceQualities[music.SourceIDQQ] == "" {
+			s.SourceQualities[music.SourceIDQQ] = s.Quality
+		}
+		s.Quality = ""
+	}
+	for _, id := range known {
+		if s.SourceQualities[id] != music.QualityStandard {
+			s.SourceQualities[id] = music.QualityLossless
+		}
+	}
+	for id := range s.SourceQualities {
+		if !isKnown(id) {
+			delete(s.SourceQualities, id)
+		}
+	}
+}
+
+func (s settings) cloneSources() settings {
+	s.SourceOrder = slices.Clone(s.SourceOrder)
+	s.DisabledSources = slices.Clone(s.DisabledSources)
+	s.SourceQualities = maps.Clone(s.SourceQualities)
+	return s
+}
+
+func (s settings) sourceQuality(id string) string {
+	if s.SourceQualities[id] == music.QualityStandard {
+		return music.QualityStandard
+	}
+	return music.QualityLossless
+}
+
+func (s *settings) setSourceQuality(id, quality string) {
+	s.normalizeSources()
+	if quality != music.QualityStandard {
+		quality = music.QualityLossless
+	}
+	s.SourceQualities[id] = quality
+}
+
+func (s *settings) moveSource(id string, delta int) {
+	s.normalizeSources()
+	idx := slices.Index(s.SourceOrder, id)
+	if idx < 0 {
+		return
+	}
+	dst := idx + delta
+	if dst < 0 || dst >= len(s.SourceOrder) {
+		return
+	}
+	s.SourceOrder[idx], s.SourceOrder[dst] = s.SourceOrder[dst], s.SourceOrder[idx]
+}
+
+func (s settings) sourceEnabled(id string) bool {
+	for _, d := range s.DisabledSources {
+		if d == id {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *settings) setSourceEnabled(id string, enabled bool) {
+	s.normalizeSources()
+	if enabled {
+		out := s.DisabledSources[:0]
+		for _, d := range s.DisabledSources {
+			if d != id {
+				out = append(out, d)
+			}
+		}
+		s.DisabledSources = out
+		return
+	}
+	if !s.sourceEnabled(id) {
+		return
+	}
+	// Keep at least one source enabled.
+	enabledCount := 0
+	for _, sid := range s.SourceOrder {
+		if s.sourceEnabled(sid) {
+			enabledCount++
+		}
+	}
+	if enabledCount <= 1 {
+		return
+	}
+	s.DisabledSources = append(s.DisabledSources, id)
+}
+
+func (s *settings) promoteSource(id string) {
+	s.normalizeSources()
+	order := []string{id}
+	for _, sid := range s.SourceOrder {
+		if sid != id {
+			order = append(order, sid)
+		}
+	}
+	s.SourceOrder = order
+}
+
 func (s settings) save() error {
 	path, err := settingsPath()
 	if err != nil {

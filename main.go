@@ -52,8 +52,11 @@ type studio struct {
 	biliMessage    string
 	roomID         int64
 	qq             music.QQSource
+	netease        music.NeteaseSource
+	sources        *music.Registry
 	systemDark     bool
 	sessionMessage string
+	neteaseMessage string
 	refreshing     bool
 	accountEpoch   uint64
 }
@@ -82,16 +85,22 @@ func (s *studio) warn(key string) {
 	s.refresh()
 }
 func (s *studio) configure(cfg settings, save bool) {
+	cfg.normalizeSources()
 	s.mu.Lock()
 	cfg.Windows = s.cfg.Windows
-	s.cfg = cfg
+	s.cfg = cfg.cloneSources()
 	var err error
 	if save {
 		err = s.cfg.save()
 	}
 	s.mu.Unlock()
-	if s.qq != nil {
-		s.qq.SetQuality(cfg.Quality)
+	if s.sources != nil {
+		s.sources.Configure(cfg.SourceOrder, cfg.DisabledSources)
+		for _, id := range cfg.SourceOrder {
+			s.sources.SetSourceQuality(id, cfg.sourceQuality(id))
+		}
+	} else if s.qq != nil {
+		s.qq.SetQuality(cfg.sourceQuality(music.SourceIDQQ))
 	}
 	if err != nil {
 		s.warn("saveError")
@@ -216,17 +225,22 @@ type frame struct {
 	sizes               [3]image.Point
 	dark                bool
 	sessionMessage      string
+	neteaseMessage      string
 	biliMessage         string
 	refreshing          bool
+	previewFailure      bool
 }
 
 func (s *studio) snapshot() frame {
 	f := frame{State: s.player.Snapshot()}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f.settings = s.cfg
+	f.settings = s.cfg.cloneSources()
+	f.Scenes[playing] = s.cfg.Scenes[playing].clone()
+	f.Scenes[queue] = s.cfg.Scenes[queue].clone()
 	f.dark = f.settings.darkMode(s.systemDark)
 	f.sessionMessage, f.refreshing = s.sessionMessage, s.refreshing
+	f.neteaseMessage = s.neteaseMessage
 	f.biliMessage = s.biliMessage
 	f.messages = s.langs.packs[f.Locale]
 	f.connection = s.connection
@@ -259,6 +273,7 @@ func (s *studio) manageWindow() {
 		switch ev := w.Event().(type) {
 		case app.Win32ViewEvent:
 			hwnd = ev.HWND
+			setWindowIcon(hwnd)
 		case app.DestroyEvent:
 			s.mu.Lock()
 			s.controller = nil

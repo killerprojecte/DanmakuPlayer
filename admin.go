@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"danmakuplayer/internal/music"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -42,6 +41,7 @@ func (v *view) manage(g C, f frame) {
 		f.settings.Volume = v.volume.value
 		at(g, 24, 284, w-48, h-366, func(g C) { v.requests(g, f) })
 		v.outputs(g, f)
+		v.versionTag(g)
 	}
 	if f.warning != "" {
 		box(g, w/2-186, 74, 372, 42, 12, v.navy)
@@ -188,9 +188,15 @@ func (v *view) requests(g C, f frame) {
 		})
 	})
 }
+func (v *view) versionTag(g C) {
+	_, h := size(g)
+	label := buildLabel()
+	v.text(g, 26, h-23, 360, 18, 11, v.muted, false, label)
+}
+
 func (v *view) outputs(g C, f frame) {
 	w, h := size(g)
-	y := h - 64
+	y := h - 66
 	v.icon(g, 26, y+8, 21, v.muted, "obs")
 	v.text(g, 56, y, 110, 38, 14, v.muted, true, f.t("obs"))
 	for i, b := range []*widget.Clickable{&v.playerWin, &v.queueWin} {
@@ -238,7 +244,7 @@ func (v *view) toggleSetting(g C, b *widget.Clickable, x, y int, label string, e
 func (v *view) preferences(g C, f frame) {
 	w, h := size(g)
 	v.text(g, 24, 80, 230, 38, 22, v.navy, true, f.t("settings"))
-	box(g, 24, 124, w-48, 386, 17, v.panel)
+	box(g, 24, 124, w-48, 422, 17, v.panel)
 	for i, k := range []string{"appearance", "prefix", "interval", "biliAccount", "source"} {
 		y := 124 + i*68
 		v.text(g, 47, y+7, w-370, 28, 15, v.navy, true, f.t(k))
@@ -283,26 +289,7 @@ func (v *view) preferences(g C, f frame) {
 		v.s.configure(f.settings, true)
 	}
 	v.accountRow(g, f, w)
-	box(g, 46, 464, w-92, 1, 0, v.subtle)
-	v.text(g, 47, 473, 60, 28, 15, v.navy, true, f.t("quality"))
-	v.text(g, 102, 476, w-352, 24, 13, v.muted, false, f.t("qualityHint"))
-	for i, q := range []struct {
-		value string
-		label string
-	}{
-		{music.QualityLossless, "qualityLossless"},
-		{music.QualityStandard, "qualityStandard"},
-	} {
-		bg, fg := v.paper, v.navy
-		if f.Quality == q.value {
-			bg, fg = v.purple, v.panel
-		}
-		if v.button(g, &v.quality[i], w-238+100*i, 471, 92, 32, 9, bg, fg, "", f.t(q.label), f.t(q.label), true) {
-			f.Quality = q.value
-			v.s.configure(f.settings, true)
-		}
-	}
-	at(g, 29, 517, w-58, h-521, func(g C) {
+	at(g, 29, 558, w-58, max(24, h-564), func(g C) {
 		hint := f.t("obsHint")
 		l := material.Body2(v.textTheme(hint), hint)
 		l.TextSize = 12

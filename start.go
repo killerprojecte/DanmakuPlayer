@@ -27,17 +27,31 @@ func main() {
 	p := newPlayback()
 	s := &studio{ctx: ctx, langs: langs, cfg: langs.load(), connection: "offline"}
 	qq := music.NewQQ()
-	qq.SetQuality(s.cfg.Quality)
+	qq.SetQuality(s.cfg.sourceQuality(music.SourceIDQQ))
+	ne := music.NewNetease()
+	ne.SetQuality(s.cfg.sourceQuality(music.SourceIDNetease))
+	reg := music.NewRegistry(qq, ne)
+	reg.Configure(s.cfg.SourceOrder, s.cfg.DisabledSources)
+	reg.SetSourceQuality(music.SourceIDQQ, s.cfg.sourceQuality(music.SourceIDQQ))
+	reg.SetSourceQuality(music.SourceIDNetease, s.cfg.sourceQuality(music.SourceIDNetease))
 	s.qq = qq
+	s.netease = ne
+	s.sources = reg
 	s.systemDark = windowsDark()
 	s.playback = p
-	s.player = player.New(ctx, qq, p.play, s.refresh, qq)
+	s.player = player.New(ctx, reg, p.play, s.refresh, qq, ne)
 	s.player.Volume(float64(s.cfg.Volume))
 	path, err := settingsPath()
 	if err != nil {
 		s.sessionResult(music.ErrSessionStore)
-	} else if err = qq.Restore(filepath.Dir(path)); err != nil {
-		s.sessionResult(err)
+		s.neteaseSessionResult(music.ErrNeteaseSessionStore)
+	} else {
+		if err = qq.Restore(filepath.Dir(path)); err != nil {
+			s.sessionResult(err)
+		}
+		if err = ne.Restore(filepath.Dir(path)); err != nil {
+			s.neteaseSessionResult(err)
+		}
 	}
 	if path == "" || s.bili.Restore(filepath.Dir(path)) != nil {
 		s.biliMessage = "biliStoreError"

@@ -413,11 +413,11 @@ func (q *qqSource) Stream(ctx context.Context, song Song) (string, error) {
 		}
 	}
 	err := q.rpc(ctx, account, "music.vkey.GetVkey", "UrlGetVkey", map[string]any{
-		"guid":      fmt.Sprint(1_000_000_000 + rand.Int64N(9_000_000_000)),
-		"songmid":   mids,
-		"songtype":  types,
-		"filename":  filenames,
-		"uin":       uin, "loginflag": loginFlag, "platform": "20",
+		"guid":     fmt.Sprint(1_000_000_000 + rand.Int64N(9_000_000_000)),
+		"songmid":  mids,
+		"songtype": types,
+		"filename": filenames,
+		"uin":      uin, "loginflag": loginFlag, "platform": "20",
 	}, &data)
 	if err != nil {
 		return "", err

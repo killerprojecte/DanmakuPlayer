@@ -3,7 +3,6 @@ package main
 import (
 	"time"
 
-	"gioui.org/layout"
 	"gioui.org/op/clip"
 )
 
@@ -78,70 +77,7 @@ func (v *view) onAir(g C, f frame) {
 }
 
 func (v *view) drawPlaying(g C, f frame, live bool) {
-	w, h := size(g)
-	s := f.Playing
-	p := f.palette(s.Theme)
-	defer outputBackground(g, p).Pop()
-	status, title, detail := f.trackInfo(s.Artist)
-	if f.Current.Number == 0 && s.Lyric {
-		detail = ""
-	}
-	bottom := h - 6
-	if s.Lyric {
-		line, c := f.Lyric, p.title
-		if line == "" {
-			line, c = f.t("instruction", f.Prefix), p.secondary
-		}
-		if f.Lyric == "" && f.Notice.Key == "accepted" && s.User && f.Failure.Key == "" {
-			line, _ = f.notice()
-			c = p.accent
-		}
-		lh := s.LyricFont + 12
-		bottom -= lh
-		if f.Lyric != "" && len(f.LyricTiming) > 1 {
-			at(g, 12, bottom, w-24, lh, func(g C) {
-				v.karaoke(g, f.Lyric, s.LyricFont, f.SungRunes(), p)
-			})
-		} else {
-			v.center(g, 12, bottom, w-24, lh, s.LyricFont, c, true, line)
-		}
-	}
-	if s.Progress {
-		bottom -= 25
-		v.progress(g, f, 16, bottom+11, w-32, p)
-	}
-
-	pad := min(12, bottom/12)
-	n := min(bottom-pad*2, w/4, 174)
-	x, width, align := 16, w-32, layout.W
-	switch s.Layout {
-	case classic:
-		v.artwork(g, x, (bottom-n)/2, n, f.Cover, f.dark)
-		x += n + 16
-		width -= n + 16
-	case vinyl:
-		v.record(g, f, w-n-16, (bottom-n)/2, n, p)
-		width -= n + 16
-	case typography:
-		align = layout.Center
-	}
-	detailH := 0
-	if detail != "" {
-		detailH = 22
-	}
-	// Keep a small top inset for the badge even at minimum window height.
-	titleH := min(s.Font+14, bottom-26-detailH-4)
-	gap := min(12, max(0, (bottom-26-titleH-detailH-4)/4))
-	y := (bottom - 26 - titleH - detailH - gap) / 2
-	if detailH > 0 {
-		y -= gap / 2
-	}
-	v.statusLine(g, f, playing, live, x, y, width, status, p)
-	y += 26 + gap
-	v.label(g, x, y, width, titleH, min(s.Font, titleH-5), p.title, true, align, title)
-	if detailH > 0 {
-		v.label(g, x, y+titleH+gap, width, detailH, min(14, s.Font), p.detail, false, align, detail)
-	}
+	v.drawPlayingScene(g, f, live, nil)
 }
 
 func (v *view) record(g C, f frame, x, y, n int, p palette) {

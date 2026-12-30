@@ -198,7 +198,25 @@ func bilingualCredit(name, artist string) bool {
 	return hasHan(rest) != hasHan(artist)
 }
 
+func isGuestPlayable(s Song) bool {
+	return s.Extra["playable"] == "1" || s.Extra["mp3"] != ""
+}
+
 func rankSongs(query string, songs []Song, guest bool) {
+	rankSongsWithOrder(query, songs, guest, nil)
+}
+
+func rankSongsWithOrder(query string, songs []Song, guest bool, order []string) {
+	rankIndex := make(map[string]int, len(order))
+	for i, id := range order {
+		rankIndex[id] = i
+	}
+	sourceRank := func(id string) int {
+		if idx, ok := rankIndex[id]; ok {
+			return idx
+		}
+		return len(order)
+	}
 	// With a named singer, prefer the requested recording over a free remix.
 	// For title-only requests, guest playback can use another playable rendition.
 	priority := func(s Song, level matchLevel) int {
@@ -206,13 +224,13 @@ func rankSongs(query string, songs []Song, guest bool) {
 			return 0
 		}
 		score := 0
-		// Keep QQ's order between studio releases, including an older
-		// recording that QQ lists ahead of other singers' renditions.
+		// Keep source order between studio releases, including an older
+		// recording that the catalog lists ahead of other singers' renditions.
 		switch songVersion(s) {
 		case "", "原版", "旧版", "新版":
 			score = 2
 		}
-		if guest && s.Extra["mp3"] != "" {
+		if guest && isGuestPlayable(s) {
 			if level <= exactDetail {
 				score += 3
 			} else {
@@ -222,11 +240,17 @@ func rankSongs(query string, songs []Song, guest bool) {
 		return score
 	}
 	slices.SortStableFunc(songs, func(a, b Song) int {
-		level := relevance(query, a)
-		if c := cmp.Compare(relevance(query, b), level); c != 0 {
+		la, lb := relevance(query, a), relevance(query, b)
+		if c := cmp.Compare(lb, la); c != 0 {
 			return c
 		}
-		return cmp.Compare(priority(b, level), priority(a, level))
+		if c := cmp.Compare(priority(b, lb), priority(a, la)); c != 0 {
+			return c
+		}
+		if len(order) > 0 {
+			return cmp.Compare(sourceRank(a.Source), sourceRank(b.Source))
+		}
+		return 0
 	})
 }
 

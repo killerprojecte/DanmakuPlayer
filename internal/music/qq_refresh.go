@@ -164,10 +164,14 @@ func (q *qqSource) Maintain(ctx context.Context, changed func(error)) {
 		}
 		var due <-chan time.Time
 		if account != nil {
-			if account != retry {
-				due = time.After(time.Until(account.grant.NextRefresh))
-			} else if account.grant.RefreshKey != "" && account.grant.RefreshToken != "" {
-				due = time.After(refreshRetryInterval)
+			// Skip background auto-refresh when no refresh tokens were issued by QR login;
+			// missing renewal tokens do not mean the playback cookies are invalid.
+			if account.grant.RefreshKey != "" && account.grant.RefreshToken != "" {
+				if account != retry {
+					due = time.After(time.Until(account.grant.NextRefresh))
+				} else {
+					due = time.After(refreshRetryInterval)
+				}
 			}
 		}
 		select {

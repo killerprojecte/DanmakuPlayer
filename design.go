@@ -78,7 +78,7 @@ func newView(s *studio, f frame) *view {
 	v.prefix.SetText(f.Prefix)
 	v.volume.init(f.settings.Volume)
 	v.list.Axis = layout.Vertical
-	for name, data := range map[string][]byte{"settings": icons.ActionSettings, "resume": icons.AVPlayArrow, "pause": icons.AVPause, "next": icons.AVSkipNext, "volume": icons.AVVolumeUp, "muted": icons.AVVolumeOff, "queue": icons.AVQueueMusic, "remove": icons.NavigationClose, "up": icons.NavigationArrowUpward, "down": icons.NavigationArrowDownward, "obs": icons.HardwareDesktopWindows, "add": icons.ContentAdd, "less": icons.ContentRemove, "album": icons.AVAlbum, "musicNote": icons.ImageMusicNote, "requester": icons.SocialPerson, "failure": icons.AlertErrorOutline} {
+	for name, data := range map[string][]byte{"settings": icons.ActionSettings, "back": icons.NavigationArrowBack, "resume": icons.AVPlayArrow, "pause": icons.AVPause, "next": icons.AVSkipNext, "volume": icons.AVVolumeUp, "muted": icons.AVVolumeOff, "queue": icons.AVQueueMusic, "remove": icons.NavigationClose, "up": icons.NavigationArrowUpward, "down": icons.NavigationArrowDownward, "obs": icons.HardwareDesktopWindows, "add": icons.ContentAdd, "less": icons.ContentRemove, "album": icons.AVAlbum, "musicNote": icons.ImageMusicNote, "requester": icons.SocialPerson, "failure": icons.AlertErrorOutline} {
 		v.icons[name], _ = widget.NewIcon(data)
 	}
 	return v

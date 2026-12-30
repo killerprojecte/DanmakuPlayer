@@ -92,7 +92,15 @@ func (b *broadcastWindow) serve() error {
 	class, _ := windows.UTF16PtrFromString(outputClass[k])
 	instance := win.GetModuleHandle(nil)
 	registerOutput[k].Do(func() {
-		wc := win.WNDCLASSEX{LpfnWndProc: outputProc, HInstance: instance, LpszClassName: class, HCursor: win.LoadCursor(0, win.MAKEINTRESOURCE(win.IDC_ARROW))}
+		bigIcon, smallIcon := loadAppIcons()
+		wc := win.WNDCLASSEX{
+			LpfnWndProc:   outputProc,
+			HInstance:     instance,
+			LpszClassName: class,
+			HCursor:       win.LoadCursor(0, win.MAKEINTRESOURCE(win.IDC_ARROW)),
+			HIcon:         win.HICON(bigIcon),
+			HIconSm:       win.HICON(smallIcon),
+		}
 		wc.CbSize = uint32(unsafe.Sizeof(wc))
 		if win.RegisterClassEx(&wc) == 0 {
 			registrationErr[k] = fmt.Errorf("RegisterClassEx: %s", outputClass[k])
@@ -110,6 +118,7 @@ func (b *broadcastWindow) serve() error {
 		return fmt.Errorf("CreateWindowEx: %s", b.title)
 	}
 	b.pos.hwnd = uintptr(hwnd)
+	setWindowIcon(uintptr(hwnd))
 	activeOutputs.Store(hwnd, b)
 	defer activeOutputs.Delete(hwnd)
 	b.handle.Store(uintptr(hwnd))
@@ -260,7 +269,9 @@ func (b *broadcastWindow) draw(hwnd win.HWND) error {
 		text, _ := windows.UTF16PtrFromString(title)
 		setCaption.Call(uintptr(hwnd), uintptr(unsafe.Pointer(text)))
 	}
-	b.view.applyTheme(f.dark)
+	dark := f.windowDark(b.kind)
+	f.dark = dark
+	b.view.applyTheme(dark)
 	b.ops.Reset()
 	g := layout.Context{Ops: &b.ops, Source: b.router.Source(), Now: time.Now(), Metric: unit.Metric{PxPerDp: scale, PxPerSp: scale}, Constraints: layout.Exact(sz)}
 	if b.kind == playing {

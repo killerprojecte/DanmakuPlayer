@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"gioui.org/layout"
-	"gioui.org/op"
 )
 
 const minFontSize = 8
@@ -66,36 +65,14 @@ func (v *view) lineup(g C, f frame) {
 }
 
 func (v *view) drawList(g C, f frame, pages *pager) {
-	w, h := size(g)
-	s := f.List
-	colors := f.palette(s.Theme)
-	title := s.Title
-	if title == "" {
-		title = f.t("queue")
-	}
-	defer outputBackground(g, colors).Pop()
-	live := pages != nil
-	if !live {
-		pages = &pager{}
-	}
-	from, to, count := pages.page(g.Now, s.capacity(h), len(f.Queue), f.Seconds)
-	if live && count > 1 {
-		g.Execute(op.InvalidateCmd{At: pages.next})
-	}
-	v.icon(g, 15, 14, 27, colors.accent, "queue")
-	v.text(g, 51, 11, w-135, 32, 18, colors.title, true, title)
-	right := f.t("count", len(f.Queue))
-	page := fmt.Sprintf("%d / %d", pages.index+1, count)
-	if !s.Footer && count > 1 {
-		right = page
-	}
-	v.label(g, w-92, 12, 74, 30, 14, colors.accent, true, layout.E, right)
-	divider := colors.detail
-	divider.A = 34
-	box(g, 16, 52, w-32, 1, 0, divider)
-	footer := s.footerHeight(h)
+	v.drawListScene(g, f, pages, nil)
+}
+
+func (v *view) drawQueueRows(g C, f frame, s listStyle, colors palette, divider ink, r dpRect, from, to int) {
+	x, top, w, h := r.intBox()
 	if len(f.Queue) == 0 {
-		v.center(g, 10, (listHeaderHeight+h-footer-30)/2, w-20, 30, 16, colors.detail, false, f.t("empty"))
+		v.center(g, x+10, top+(h-30)/2, w-20, 30, 16, colors.detail, false, f.t("empty"))
+		return
 	}
 	row := s.row()
 	left, numberSize, artistSize, badgeSize := 53, 15, 13+(s.Font-16)/2, 13
@@ -107,43 +84,50 @@ func (v *view) drawList(g C, f frame, pages *pager) {
 	}
 	for i := from; i < to; i++ {
 		t := f.Queue[i]
-		y := listHeaderHeight + (i-from)*row
+		y := top + (i-from)*row
 		c := colors.secondary
 		if i == 0 {
 			c = colors.accent
 		}
-		v.center(g, 5, y, left-8, row, numberSize, c, true, fmt.Sprintf("%02d", i+1))
+		v.center(g, x+5, y, left-8, row, numberSize, c, true, fmt.Sprintf("%02d", i+1))
 		width := w - left - 16
 		if s.User {
 			badge := v.sizedBadge(g, badgeContent{text: f.user(t.User)}, colors.accent, width/2, badgeSize)
 			width -= badge.width
-			badge.draw(g, left+width, y+(row-badge.height)/2)
+			badge.draw(g, x+left+width, y+(row-badge.height)/2)
 			width -= 8
 		}
 		if !s.Artist || t.Artist == "" {
-			v.text(g, left, y, width, row, s.Font, colors.title, true, t.Title)
+			v.text(g, x+left, y, width, row, s.Font, colors.title, true, t.Title)
 		} else {
 			pad := min(3, s.Font-8)
-			v.text(g, left, y+pad, width, row/2, s.Font, colors.title, true, t.Title)
-			v.text(g, left, y+row/2, width, row/2-pad-2, artistSize, colors.detail, false, t.Artist)
+			v.text(g, x+left, y+pad, width, row/2, s.Font, colors.title, true, t.Title)
+			v.text(g, x+left, y+row/2, width, row/2-pad-2, artistSize, colors.detail, false, t.Artist)
 		}
 		if i+1 < to {
-			box(g, left, y+row-1, w-left-16, 1, 0, divider)
+			box(g, x+left, y+row-1, w-left-16, 1, 0, divider)
 		}
 	}
-	if !s.Footer {
+}
+
+func (v *view) drawQueueFooter(g C, f frame, layer resolvedLayer, colors palette, page string) {
+	x, y, w, h := layer.Rect.intBox()
+	if h <= 0 {
 		return
 	}
 	line, c := f.t("instruction", f.Prefix), colors.secondary
-	if f.Notice.Key == "accepted" && s.User {
+	if f.Notice.Key == "accepted" && f.List.User {
 		line, _ = f.notice()
 		c = colors.accent
 	}
 	shade := colors.secondary
 	shade.A = 24
-	box(g, 0, h-footer, w, footer, 0, shade)
+	box(g, x, y, w, h, 0, shade)
 	// Reserve enough room for all digits of the current page counter.
-	pageWidth := max(56, (len(page)+1)*s.FooterFont*3/5)
-	v.text(g, 16, h-footer, w-pageWidth-40, footer, s.FooterFont, c, true, line)
-	v.label(g, w-16-pageWidth, h-footer, pageWidth, footer, s.FooterFont, colors.detail, false, layout.E, page)
+	pageWidth := max(56, (len(page)+1)*layer.Font*3/5)
+	if layer.CustomGeom {
+		pageWidth = min(w-32, pageWidth)
+	}
+	v.text(g, x+16, y, w-pageWidth-40, h, layer.Font, c, true, line)
+	v.label(g, x+w-16-pageWidth, y, pageWidth, h, layer.Font, colors.detail, false, layout.E, page)
 }

@@ -16,7 +16,7 @@ import (
 
 // Shape the whole line, not two substrings: mixed fonts, combining marks and
 // ligatures must stay in the same place as the highlight crosses them.
-func (v *view) karaoke(g C, lyrics string, sp int, sung float64, p palette) {
+func (v *view) karaoke(g C, lyrics string, sp int, sung float64, p palette, align layout.Direction) {
 	viewport := g.Constraints.Max
 	label := material.Label(v.textTheme(lyrics), unit.Sp(sp), lyrics)
 	label.Font.Weight = font.Bold
@@ -27,7 +27,7 @@ func (v *view) karaoke(g C, lyrics string, sp int, sung float64, p palette) {
 	var left, edge, width float64
 	for glyph, ok := shaper.NextGlyph(); ok; glyph, ok = shaper.NextGlyph() {
 		if glyph.Flags&text.FlagTowardOrigin != 0 {
-			layout.Center.Layout(g, func(g C) D { label.Color = p.title; return label.Layout(g) })
+			align.Layout(g, func(g C) D { label.Color = p.title; return label.Layout(g) })
 			return
 		}
 		if glyph.Runes == 0 {
@@ -39,11 +39,15 @@ func (v *view) karaoke(g C, lyrics string, sp int, sung float64, p palette) {
 		sung -= float64(glyph.Runes)
 		left = width
 	}
-	// Keep short lines centered. Pan long lines inside the same lyric slot.
+	// Align short lines. Pan long lines inside the same lyric slot.
 	w := float64(viewport.X)
 	x := (w - width) / 2
 	if width > w {
 		x = max(w-width, min(0, w/2-edge))
+	} else if align == layout.W {
+		x = 0
+	} else if align == layout.E {
+		x = w - width
 	}
 	origin := int(math.Round(x))
 	split := min(viewport.X, max(0, int(math.Round(x+edge))))

@@ -83,6 +83,8 @@ func (s *studio) applyStyle(draft settings) error {
 	s.mu.Lock()
 	next := s.cfg
 	next.Playing, next.List, next.Custom, next.Seconds = draft.Playing, draft.List, draft.Custom, draft.Seconds
+	next.Scenes[playing] = draft.Scenes[playing].clone()
+	next.Scenes[queue] = draft.Scenes[queue].clone()
 	err := next.save()
 	if err == nil {
 		s.cfg = next

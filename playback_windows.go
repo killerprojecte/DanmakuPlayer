@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/gob"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -24,11 +25,32 @@ import (
 // Only inherited pipes carry playback data; no listening socket or URL in argv.
 const playbackMode = "DANMAKUPLAYER_PLAYBACK"
 
+var emptySceneJSON = []byte("{}")
+
+// Gob flattens pointers and omits zero fields. Keep the scene's JSON encoding
+// so explicit overrides like X=0 and Hidden=false remain distinct from nil.
+func (s sceneOverride) GobEncode() ([]byte, error) {
+	if s.Appearance == "" && len(s.Order) == 0 && len(s.Layers) == 0 {
+		return emptySceneJSON, nil
+	}
+	return json.Marshal(s)
+}
+
+func (s *sceneOverride) GobDecode(data []byte) error {
+	if len(data) == 0 || len(data) == 2 && data[0] == '{' && data[1] == '}' {
+		*s = sceneOverride{}
+		return nil
+	}
+	*s = sceneOverride{}
+	return json.Unmarshal(data, s)
+}
+
 type playbackFrame struct {
 	Locale, Prefix             string
 	Window                     windowState
 	Offscreen, Dark            bool
 	Style                      playingStyle
+	Scene                      sceneOverride
 	Custom                     [3]customPalette
 	Number, Duration           int
 	Title, Artist, User, Lyric string
@@ -267,7 +289,13 @@ func (p *playbackProcess) exchange(s *studio, active **playRequest, enc *gob.Enc
 		case <-p.wake:
 			f := s.snapshot()
 			t := f.Current
-			state := playbackFrame{Locale: f.Locale, Prefix: f.Prefix, Window: f.Windows[playing], Offscreen: f.Offscreen, Dark: f.dark, Style: f.Playing, Custom: f.Custom, Number: t.Number, Duration: t.Duration, Title: t.Title, Artist: t.Artist, User: t.User, Lyric: f.Lyric, LyricTiming: f.LyricTiming, Ready: f.Ready, Paused: f.Paused, Elapsed: f.Elapsed, Notice: f.Notice, Failure: f.Failure}
+			state := playbackFrame{
+				Locale: f.Locale, Prefix: f.Prefix, Window: f.Windows[playing], Offscreen: f.Offscreen,
+				Dark: f.windowDark(playing), Style: f.Playing, Scene: f.Scenes[playing].clone(), Custom: f.Custom,
+				Number: t.Number, Duration: t.Duration, Title: t.Title, Artist: t.Artist, User: t.User,
+				Lyric: f.Lyric, LyricTiming: f.LyricTiming, Ready: f.Ready, Paused: f.Paused,
+				Elapsed: f.Elapsed, Notice: f.Notice, Failure: f.Failure,
+			}
 			if !state.Window.Open {
 				f.Cover = nil
 			}
@@ -374,6 +402,7 @@ func (h *playbackHost) update(l languages, state playbackFrame) {
 	f.messages = l.packs[f.Locale]
 	f.Windows[playing] = state.Window
 	f.Playing, f.Custom = state.Style, state.Custom
+	f.Scenes[playing] = state.Scene.clone()
 	f.Current.Number, f.Current.Duration = state.Number, state.Duration
 	f.Current.Title, f.Current.Artist, f.Current.User = state.Title, state.Artist, state.User
 	f.Lyric, f.Ready, f.Paused, f.Elapsed = state.Lyric, state.Ready, state.Paused, state.Elapsed

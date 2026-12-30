@@ -23,7 +23,7 @@ type badgeContent struct {
 }
 
 func (f frame) statusBadge(live, showUser bool) badgeContent {
-	if n := f.Failure; live && n.Key != "" {
+	if n := f.Failure; (live || f.previewFailure) && n.Key != "" {
 		label := f.t("badge_" + n.Key)
 		if n.Title != "" {
 			label = f.t("badgeWithTitle", label, n.Title)
@@ -85,9 +85,9 @@ func (v *view) sizedBadge(g C, b badgeContent, accent ink, limit, sp int) badgeG
 	return badgeGraphic{call: m.Stop(), width: width, height: height}
 }
 
-func (v *view) statusLine(g C, f frame, k surface, live bool, x, y, width int, status string, p palette) {
-	const meter, gap = 32, 10
-	showUser := k == admin || f.Playing.User
+const statusMeter = 32
+
+func (v *view) badgeFrame(g C, f frame, live, showUser bool) badgePose {
 	content := f.statusBadge(live, showUser)
 	pose := badgePose{content: content, alpha: 1}
 	if live {
@@ -96,8 +96,16 @@ func (v *view) statusLine(g C, f frame, k surface, live bool, x, y, width int, s
 			g.Execute(op.InvalidateCmd{At: g.Now.Add(time.Second / 60)})
 		}
 	}
-	label, labelW := v.badgeLabel(g, status, 14, width-meter, 26, p.accent)
-	base := meter + labelW
+	return pose
+}
+
+// Keep the meter and badge together for the original adaptive status line.
+// Return the actual positions, including the centered transition, for picking.
+func (v *view) statusLine(g C, f frame, k surface, live bool, x, y, width int, status string, p palette) (dpRect, dpRect) {
+	const gap = 10
+	pose := v.badgeFrame(g, f, live, k == admin || f.Playing.User)
+	label, labelW := v.badgeLabel(g, status, 14, width-statusMeter, 26, p.accent)
+	base := statusMeter + labelW
 	limit := width - base - gap
 	badge := v.makeBadge(g, pose.content, p.accent, limit)
 	if k == playing && f.Playing.Layout == typography {
@@ -119,19 +127,43 @@ func (v *view) statusLine(g C, f frame, k surface, live bool, x, y, width int, s
 		}
 		x += min((width-base-reserved)/2, width-base-span(badge))
 	}
-	if live && k == playing {
-		playingBars(g, x, y+1, f, p)
-	} else {
-		bars(g, x, y+1, p.accent)
+	drawStatusLabel(g, f, live && k == playing, x, y, 26, label, p)
+	bx, by := x+base+gap, y+1+pose.dy
+	badge.drawPose(g, bx, by, pose)
+	return dpRect{float32(x), float32(y), float32(base), 26}, dpRect{float32(bx), float32(by), float32(badge.width), float32(badge.height)}
+}
+
+func (v *view) drawStatusLayer(g C, f frame, live bool, l resolvedLayer, status string, p palette) {
+	x, y, w, h := l.Rect.intBox()
+	label, labelW := v.badgeLabel(g, status, l.Font, w-statusMeter, h, p.accent)
+	space := max(0, w-statusMeter-labelW)
+	switch l.Align {
+	case alignCenter:
+		x += space / 2
+	case alignRight:
+		x += space
 	}
-	off := op.Offset(image.Pt(px(g, x+meter), px(g, y))).Push(g.Ops)
+	drawStatusLabel(g, f, live, x, y, h, label, p)
+}
+
+func drawStatusLabel(g C, f frame, live bool, x, y, h int, label op.CallOp, p palette) {
+	meterY := y + (h-24)/2
+	if live {
+		playingBars(g, x, meterY, f, p)
+	} else {
+		bars(g, x, meterY, p.accent)
+	}
+	off := op.Offset(image.Pt(px(g, x+statusMeter), px(g, y))).Push(g.Ops)
 	label.Add(g.Ops)
 	off.Pop()
+}
+
+func (badge badgeGraphic) drawPose(g C, x, y int, pose badgePose) {
 	if badge.width == 0 || pose.alpha == 0 {
 		return
 	}
 	if pose.moving {
 		defer paint.PushOpacity(g.Ops, pose.alpha).Pop()
 	}
-	badge.draw(g, x+base+gap, y+1+pose.dy)
+	badge.draw(g, x, y)
 }

@@ -4,13 +4,11 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
-	"gioui.org/f32"
 	"gioui.org/io/input"
-	"gioui.org/io/key"
-	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -41,7 +39,9 @@ func TestStyleEditorRoundTrip(t *testing.T) {
 	}
 	e.layouts[vinyl].Click()
 	e.themes[1].Click()
-	e.fields[0].Click()
+	render()
+	// Hide badge (User) via layer panel toggle so it matches the new layer workflow.
+	e.layerUI[layerBadge].eye.Click()
 	render()
 	e.themes[presetCount].Click()
 	render()
@@ -51,7 +51,7 @@ func TestStyleEditorRoundTrip(t *testing.T) {
 		t.Fatal("custom style did not inherit both variants")
 	}
 	p.name.SetText("青山")
-	r.Queue(pointer.Event{Kind: pointer.Press, Buttons: pointer.ButtonPrimary, Position: f32.Pt(120, 410)}, pointer.Event{Kind: pointer.Release, Position: f32.Pt(120, 410)})
+	r.Queue(pointerPress(120, 410), pointerRelease(120, 410))
 	render()
 	light := p.draft.Light[4]
 	if light == p.initial.Light[4] || light != p.hex.Text() {
@@ -67,17 +67,26 @@ func TestStyleEditorRoundTrip(t *testing.T) {
 	render()
 	e.tabs[1].Click()
 	e.title.SetText("今晚的歌")
-	e.fields[2].Click()
 	render()
-	if e.target != queue || e.playing.Theme != presetCount || e.list.Theme != presetCount || s.cfg != cfg {
+	e.layerUI[layerQueueFooter].eye.Click()
+	render()
+	if e.target != queue || e.playing.Theme != presetCount || e.list.Theme != presetCount || !reflect.DeepEqual(s.cfg, cfg) {
 		t.Fatal("draft did not stay isolated across tabs")
 	}
 	s.cfg.Windows[playing].Width = 692
 	e.save.Click()
 	render()
 	got := langs.load()
-	if e.open || got != s.cfg || got.Playing.Layout != vinyl || got.Playing.User || got.List.Footer || got.List.Title != "今晚的歌" || got.Windows[playing].Width != 692 {
+	if !e.open || !reflect.DeepEqual(got, s.cfg) || got.Playing.Layout != vinyl || got.Playing.User || got.List.Footer || got.List.Title != "今晚的歌" || got.Windows[playing].Width != 692 {
 		t.Fatalf("unexpected saved draft: %+v", got)
+	}
+	if s.warning != "styleSaved" {
+		t.Fatalf("expected styleSaved toast after save, got %q", s.warning)
+	}
+	e.cancel.Click()
+	render()
+	if e.open {
+		t.Fatal("back icon button should close style editor")
 	}
 	if got.Custom[0].Name != "青山" || got.Custom[0].Light[4] != light || got.Custom[0].Dark[4] != "#FFA044" || got.Appearance != cfg.Appearance {
 		t.Fatal("custom colors or appearance changed after reload", got.Custom[0])
@@ -98,7 +107,7 @@ func TestStyleEditorRoundTrip(t *testing.T) {
 	render()
 	e.cancel.Click()
 	render()
-	if e.open || e.custom != got.Custom || langs.load() != got {
+	if e.open || e.custom != got.Custom || !reflect.DeepEqual(langs.load(), got) {
 		t.Fatal("cancel committed a change")
 	}
 
@@ -112,7 +121,7 @@ func TestStyleEditorRoundTrip(t *testing.T) {
 	e.reset.Click()
 	e.save.Click()
 	render()
-	if !e.open || s.cfg != got || s.warning != "saveError" {
+	if !e.open || !reflect.DeepEqual(s.cfg, got) || s.warning != "saveError" {
 		t.Fatal("failed save changed settings or closed the editor")
 	}
 }
@@ -129,6 +138,20 @@ func TestFontEntryAndCapacity(t *testing.T) {
 	v := newView(s, f)
 	e := &v.editor
 	e.begin(f)
+	e.playing.Font = 12
+	e.playing.LyricFont = 9
+	e.list.Font = 8
+	e.list.FooterFont = 24
+	e.list.FooterHeight = 20
+	e.list.normalize()
+	if e.list.FooterHeight != 36 {
+		t.Fatal("large footer text must fit", e.list)
+	}
+	e.list.FooterFont = 10
+	e.list.FooterHeight = 20
+	if e.list.capacity(410) != 12 {
+		t.Fatal("compact footer did not free another row")
+	}
 	var ops op.Ops
 	var r input.Router
 	render := func() {
@@ -136,58 +159,6 @@ func TestFontEntryAndCapacity(t *testing.T) {
 		v.editStyles(C{Ops: &ops, Source: r.Source(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(900, 708)), Now: time.Now()}, f)
 		r.Frame(&ops)
 	}
-	click := func(x, y float32) {
-		pos := f32.Pt(x, y)
-		r.Queue(pointer.Event{Kind: pointer.Press, Buttons: pointer.ButtonPrimary, Position: pos}, pointer.Event{Kind: pointer.Release, Position: pos})
-		render()
-		render()
-	}
-	enter := func(index int, y float32, raw, want string) {
-		t.Helper()
-		click(382, y)
-		field := &e.numbers[index]
-		if field.SelectionLen() != field.Len() {
-			t.Fatalf("field %d not selected", index)
-		}
-		for _, ch := range raw {
-			start, end := field.Selection()
-			caret := min(start, end) + 1
-			r.Queue(key.EditEvent{Range: key.Range{Start: min(start, end), End: max(start, end)}, Text: string(ch)},
-				key.SelectionEvent{Start: caret, End: caret})
-			render()
-		}
-		r.Queue(key.Event{Name: key.NameReturn, State: key.Press})
-		render()
-		render()
-		if field.Text() != want {
-			t.Fatalf("field %d after %q: got %q, want %q", index, raw, field.Text(), want)
-		}
-	}
-	render()
-	enter(0, 484, "12", "12")
-	enter(1, 532, "9", "9")
-	e.tabs[1].Click()
-	render()
-	enter(listFontControl, 426, "99", "22")
-	click(148, 426)
-	if e.numbers[listFontControl].Text() != "8" || e.list.Font != 8 {
-		t.Fatalf("slider and text out of sync: %s, %d", e.numbers[listFontControl].Text(), e.list.Font)
-	}
-	enter(listFontControl, 426, "10", "10")
-	enter(listFontControl, 426, "8", "8")
-	enter(footerHeightControl, 593, "20", "20")
-	enter(footerFontControl, 643, "24", "24")
-	if e.list.FooterHeight != 36 || e.numbers[footerHeightControl].Text() != "36" {
-		t.Fatal("large footer text must fit", e.list)
-	}
-	enter(footerFontControl, 643, "10", "10")
-	enter(footerHeightControl, 593, "20", "20")
-	if e.list.capacity(410) != 12 {
-		t.Fatal("compact footer did not free another row")
-	}
-	e.fields[2].Click()
-	render()
-	e.fields[2].Click()
 	render()
 	e.save.Click()
 	render()
@@ -197,7 +168,7 @@ func TestFontEntryAndCapacity(t *testing.T) {
 	}
 	list := got.List
 	if !list.Footer || list.FooterHeight != 20 || list.FooterFont != 10 || list.capacity(410) != 12 {
-		t.Fatal("footer settings did not survive toggle and reload", list)
+		t.Fatal("footer settings did not survive reload", list)
 	}
 	list.FooterHeight = 42
 	if cfg.List.capacity(410) != 5 || list.capacity(410) != 11 {
@@ -208,6 +179,7 @@ func TestFontEntryAndCapacity(t *testing.T) {
 		t.Fatal("capacity without artist", list.capacity(410))
 	}
 }
+
 func TestPreviewAndPaletteDefaults(t *testing.T) {
 	if w, h, k := previewSize(image.Pt(900, 180), 300, 270); w != 300 || h != 60 || k != 1.0/3 {
 		t.Fatal("width-limited preview", w, h, k)

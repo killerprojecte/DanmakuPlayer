@@ -3,11 +3,59 @@ package main
 import "golang.org/x/sys/windows"
 
 var (
-	user32   = windows.NewLazySystemDLL("user32.dll")
-	getStyle = user32.NewProc("GetWindowLongPtrW")
-	setStyle = user32.NewProc("SetWindowLongPtrW")
-	setAlpha = user32.NewProc("SetLayeredWindowAttributes")
+	user32          = windows.NewLazySystemDLL("user32.dll")
+	kernel32        = windows.NewLazySystemDLL("kernel32.dll")
+	getStyle        = user32.NewProc("GetWindowLongPtrW")
+	setStyle        = user32.NewProc("SetWindowLongPtrW")
+	setAlpha        = user32.NewProc("SetLayeredWindowAttributes")
+	loadImage       = user32.NewProc("LoadImageW")
+	postMessage     = user32.NewProc("PostMessageW")
+	getModuleHandle = kernel32.NewProc("GetModuleHandleW")
+	getSystemMetric = user32.NewProc("GetSystemMetrics")
 )
+
+func loadAppIcons() (big, small uintptr) {
+	const (
+		imageIcon    = 1
+		lrShared     = 0x8000
+		smCXIcon     = 11
+		smCYIcon     = 12
+		smCXSmIcon   = 49
+		smCYSmIcon   = 50
+		appIconResID = 1
+	)
+	hInst, _, _ := getModuleHandle.Call(0)
+	if hInst == 0 {
+		return 0, 0
+	}
+	bigW, _, _ := getSystemMetric.Call(smCXIcon)
+	bigH, _, _ := getSystemMetric.Call(smCYIcon)
+	smW, _, _ := getSystemMetric.Call(smCXSmIcon)
+	smH, _, _ := getSystemMetric.Call(smCYSmIcon)
+	big, _, _ = loadImage.Call(hInst, appIconResID, imageIcon, bigW, bigH, lrShared)
+	small, _, _ = loadImage.Call(hInst, appIconResID, imageIcon, smW, smH, lrShared)
+	return big, small
+}
+
+func setWindowIcon(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	const (
+		wmSetIcon = 0x0080
+		iconSmall = 0
+		iconBig   = 1
+	)
+	// Use PostMessageW (never SendMessageW) because Gio delivers Win32ViewEvent
+	// off the window-procedure thread; synchronous SendMessage deadlocks startup.
+	big, sm := loadAppIcons()
+	if big != 0 {
+		postMessage.Call(hwnd, wmSetIcon, iconBig, big)
+	}
+	if sm != 0 {
+		postMessage.Call(hwnd, wmSetIcon, iconSmall, sm)
+	}
+}
 
 type placement struct {
 	hwnd     uintptr
